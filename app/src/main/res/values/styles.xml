@@ -1,0 +1,11 @@
+<resources>
+    <style name="PitstopTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#1B5E3A</item>
+        <item name="android:windowBackground">#F3F6F2</item>
+        <item name="android:statusBarColor">#F3F6F2</item>
+        <item name="android:navigationBarColor">#F3F6F2</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>
