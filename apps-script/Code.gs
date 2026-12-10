@@ -45,6 +45,17 @@ function doPost(event) {
       return reply({error: 'Run setup in the Google Sheet and check the Apps Script execution log.'});
     }
   }
+  if (entry.action === 'latest') {
+    try {
+      const sheet = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID')).getSheetByName(TAB);
+      checkSheet(sheet);
+      if (sheet.getRange('I1').getValue() !== ID_HEADER) throw Error('Run setup again.');
+      return latestFillUp(sheet);
+    } catch (error) {
+      console.error(String(error));
+      return reply({error: 'The last fill-up could not be loaded.'});
+    }
+  }
   const date = dateSerial(entry.date);
   if (!Number.isFinite(date) || !Number.isFinite(entry.amount) || entry.amount <= 0 ||
       entry.amount > 10000000 || !Number.isFinite(entry.price) || entry.price < 0.01 ||
@@ -65,7 +76,8 @@ function doPost(event) {
     const sheet = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID')).getSheetByName(TAB);
     checkSheet(sheet);
     if (sheet.getRange('I1').getValue() !== ID_HEADER) throw Error('App entry column is missing.');
-    const last = sheet.getLastRow();
+    const occupiedThrough = sheet.getLastRow();
+    const last = lastFillUpRow(sheet, occupiedThrough);
     if (last > 1) {
       const existing = sheet.getRange(2, 9, last - 1, 1).createTextFinder(entry.id).matchEntireCell(true).findNext();
       if (existing) return savedRow(sheet, existing.getRow());
@@ -73,7 +85,7 @@ function doPost(event) {
     const row = last + 1;
     let distanceFormula = '=D' + row + '*45';
     if (hasOdometer) {
-      if (!prepareOdometerColumn(sheet, last)) {
+      if (!prepareOdometerColumn(sheet, occupiedThrough)) {
         return reply({error: 'Column J is in use. Clear the odometer field to save this fill-up.', editEntry: true});
       }
       if (last > 1) {
@@ -106,6 +118,48 @@ function doPost(event) {
   }
 }
 
+function latestFillUp(sheet) {
+  for (let end = lastFillUpRow(sheet, sheet.getLastRow()); end > 1;) {
+    const start = Math.max(2, end - 499);
+    const values = sheet.getRange(start, 1, end - start + 1, 9).getValues();
+    for (let index = values.length - 1; index >= 0; index--) {
+      const [date, amount, price, , bunk, , , type, id] = values[index];
+      if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(price) || price <= 0) continue;
+      const day = date instanceof Date
+        ? Utilities.formatDate(date, sheet.getParent().getSpreadsheetTimeZone(), 'yyyy-MM-dd')
+        : Number.isFinite(date)
+          ? new Date((Math.floor(date) - 25569) * 86400000).toISOString().slice(0, 10)
+          : String(date);
+      if (!Number.isFinite(dateSerial(day))) continue;
+      return reply(Object.assign(rowSummary(sheet, start + index), {
+        entry: {date: day, amount, price, bunk: String(bunk), type: String(type), id: String(id)}
+      }));
+    }
+    end = start - 1;
+  }
+  return reply({ok: true, entry: null});
+}
+
+function lastFillUpRow(sheet, occupiedThrough) {
+  const includeOdometer = sheet.getMaxColumns() >= 10 &&
+    sheet.getRange('J1').getValue() === ODOMETER_HEADER;
+  // D, F and G can contain prefilled calculations below the fuel log.
+  const inputColumns = includeOdometer ? [0, 1, 2, 4, 7, 8, 9] : [0, 1, 2, 4, 7, 8];
+  for (let end = occupiedThrough; end > 1;) {
+    const start = Math.max(2, end - 499);
+    const range = sheet.getRange(start, 1, end - start + 1, includeOdometer ? 10 : 9);
+    const values = range.getValues();
+    const formulas = range.getFormulas();
+    for (let index = values.length - 1; index >= 0; index--) {
+      if (inputColumns.some(col => values[index][col] !== '' || formulas[index][col] !== '')) {
+        return start + index;
+      }
+    }
+    end = start - 1;
+  }
+  return 1;
+}
+
 function prepareOdometerColumn(sheet, last) {
   if (sheet.getMaxColumns() < 10) {
     sheet.insertColumnsAfter(sheet.getMaxColumns(), 10 - sheet.getMaxColumns());
@@ -120,15 +174,19 @@ function prepareOdometerColumn(sheet, last) {
 }
 
 function savedRow(sheet, row) {
+  return reply(rowSummary(sheet, row));
+}
+
+function rowSummary(sheet, row) {
   const values = sheet.getRange(row, 6, 1, 2);
   const [distance, total] = values.getValues()[0];
-  return reply({
+  return {
     ok: true,
     row,
     predictedKm: Number.isFinite(total) ? total : null,
     distanceKm: Number.isFinite(distance) ? distance : null,
     odometerUsed: /^=J\d+-J\d+$/.test(values.getFormulas()[0][0])
-  });
+  };
 }
 
 function checkSheet(sheet) {

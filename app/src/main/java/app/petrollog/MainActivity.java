@@ -53,6 +53,7 @@ public final class MainActivity extends Activity {
     private JSONObject pending;
     private boolean sending, savingEntry, full;
     private String savedLabel;
+    private int latestRequest;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -241,6 +242,7 @@ public final class MainActivity extends Activity {
         recentDetails = label("", 13, MUTED);
         add(recentCard, recentDetails, 2);
         add(page, recentCard, 9);
+        recentCard.setOnClickListener(view -> syncLatest(true));
         refreshRecentFillUp();
     }
 
@@ -314,6 +316,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         refreshServiceCard();
         ServiceSchedule.schedule(this);
+        syncLatest(false);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -461,7 +464,53 @@ public final class MainActivity extends Activity {
         submit(prefs.getString("url", ""), prefs.getString("key", ""), pending, false);
     }
 
+    private void syncLatest(boolean manual) {
+        if (!connected() || sending) return;
+        int revision = ++latestRequest;
+        String url = prefs.getString("url", "");
+        String key = prefs.getString("key", "");
+        new Thread(() -> {
+            try {
+                JSONObject result = send(url, new JSONObject().put("action", "latest").put("key", key));
+                runOnUiThread(() -> {
+                    if (revision != latestRequest || isFinishing() || isDestroyed()) return;
+                    if (!result.optBoolean("ok") || !result.has("entry")) {
+                        if (manual) showStatus("Could not refresh Last log. Check your deployed Apps Script.");
+                        return;
+                    }
+                    JSONObject entry = result.optJSONObject("entry");
+                    SharedPreferences.Editor edits = prefs.edit().remove("recentSavedAt");
+                    if (entry == null) {
+                        if (!result.isNull("entry")) return;
+                        edits.remove("recentFillUp").remove("recentPredictedKm")
+                            .remove("recentDistanceKm").remove("recentMeasured");
+                    } else {
+                        try {
+                            JSONObject cached = new JSONObject(prefs.getString("recentFillUp", "{}"));
+                            String id = entry.optString("id");
+                            if (!id.isEmpty() && id.equals(cached.optString("id"))) {
+                                edits.putLong("recentSavedAt", prefs.getLong("recentSavedAt", 0));
+                            }
+                        } catch (org.json.JSONException ignored) { }
+                        storeRecent(edits, entry, result);
+                    }
+                    if (edits.commit()) {
+                        refreshRecentFillUp();
+                        if (manual) showStatus("Last log refreshed.");
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (manual && revision == latestRequest && !isFinishing() && !isDestroyed()) {
+                        showStatus("Could not refresh Last log. Try again when online.");
+                    }
+                });
+            }
+        }, "pitstop-latest").start();
+    }
+
     private void submit(String url, String key, JSONObject payload, boolean checking) {
+        ++latestRequest;
         sending = true;
         savingEntry = !checking;
         updateControls();
@@ -500,6 +549,7 @@ public final class MainActivity extends Activity {
                 if (checking) {
                     boolean stored = prefs.edit().putString("url", url).putString("key", key).commit();
                     finishRequest(stored ? "Connected to Google Sheets." : "Could not store the connection on this phone.");
+                    if (stored) syncLatest(false);
                 } else {
                     finishSave(payload, result);
                 }
@@ -553,16 +603,20 @@ public final class MainActivity extends Activity {
         throw new java.io.IOException("Too many redirects");
     }
 
-    private void finishSave(JSONObject payload, JSONObject result) {
-        double estimate = payload.optDouble("amount") / payload.optDouble("price") * 45;
-        SharedPreferences.Editor edits = prefs.edit().remove("pending").remove("odometerCheckedEntry")
-            .putString("lastPrice", price.getText().toString())
-            .putString("recentFillUp", payload.toString())
-            .putString("stations", stationHistory(payload.optString("bunk")))
-            .putLong("recentSavedAt", System.currentTimeMillis())
+    private void storeRecent(SharedPreferences.Editor edits, JSONObject entry, JSONObject result) {
+        double estimate = entry.optDouble("amount") / entry.optDouble("price") * 45;
+        edits.putString("recentFillUp", entry.toString())
             .putLong("recentPredictedKm", Double.doubleToLongBits(result.optDouble("predictedKm")))
             .putLong("recentDistanceKm", Double.doubleToLongBits(result.optDouble("distanceKm", estimate)))
             .putBoolean("recentMeasured", result.optBoolean("odometerUsed"));
+    }
+
+    private void finishSave(JSONObject payload, JSONObject result) {
+        SharedPreferences.Editor edits = prefs.edit().remove("pending").remove("odometerCheckedEntry")
+            .putString("lastPrice", price.getText().toString())
+            .putString("stations", stationHistory(payload.optString("bunk")))
+            .putLong("recentSavedAt", System.currentTimeMillis());
+        storeRecent(edits, payload, result);
         if (payload.optBoolean("full")) edits.putString("lastFullAmount", payload.optString("amount"));
         if (!edits.commit()) {
             finishRequest("The sheet saved this entry. Tap Retry save to clear it from this phone.");

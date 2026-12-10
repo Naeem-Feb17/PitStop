@@ -30,3 +30,7 @@ After a successful save, the app shows the latest fill-up and the running predic
 The amount chips fill in common rupee values. Full selects or recalls the amount from your last fill-up marked Full on this phone. If there is no previous amount, enter what you paid.
 
 Update your existing web app deployment with the bundled Code.gs to save odometer readings in column J. For consecutive fill-ups with increasing readings in date order, the app uses the distance between readings for that interval. Otherwise it shows the 45 km/L estimate. Existing sheet rows are preserved.
+
+## Refresh Last log
+
+Starting with Pitstop 2.2, reopening the app or tapping Last log refreshes the summary from Sheet1. If the last fill-up was removed, the summary falls back to the preceding entry, or disappears if there are no fill-ups. While offline, the app retains its cached summary. Deploy the matching Apps Script as a new version of your existing web app to enable refresh.
