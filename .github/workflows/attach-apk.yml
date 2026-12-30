@@ -34,11 +34,14 @@ jobs:
           curl --fail --silent --show-error --max-time 30 -o "$apk" \
             "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/apk-downloads/$apk"
           echo "$EXPECTED_SHA256  $apk" | sha256sum --check
-          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
-          "$tools" verify --print-certs "$apk" > signing.txt
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$tools/apksigner" verify --print-certs "$apk" | tee signing.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: c38834ea87e907376ed935267d265f113897bb149fc0e3b8a06bd21df4079dab' signing.txt
           test "$(grep -c 'certificate SHA-256 digest:' signing.txt)" = 1
-          "$(dirname "$tools")/aapt2" dump badging "$apk" > package.txt
+          "$tools/aapt2" dump badging "$apk" | tee package.txt
           grep -F "package: name='app.petrollog' " package.txt | grep -F "versionName='$VERSION'"
       - name: Attach to an existing draft without replacing any files
         env:
