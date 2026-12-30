@@ -135,7 +135,7 @@ function doPost(event) {
     if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), row - sheet.getMaxRows());
     if (!existing) {
       step = 'saving retry metadata';
-      sheet.getRange(row, 1, 1, sheet.getMaxColumns()).addDeveloperMetadata(ENTRY_METADATA, entry.id);
+      sheet.getRange(row + ':' + row).addDeveloperMetadata(ENTRY_METADATA, entry.id);
       SpreadsheetApp.flush();
     }
     step = 'formatting the fill-up date';
