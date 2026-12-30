@@ -8,11 +8,11 @@ Record fuel purchases and service bills on Android. Pitstop sends them to a Goog
 
 | File | What to do with it |
 | --- | --- |
-| **[Pitstop 2.7 APK](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/apk-downloads/Pitstop-2.7.apk)** | Install on Android 6.0 or later. |
+| **[Pitstop 2.7 APK](https://github.com/Naeem-Feb17/PitStop/releases/download/v2.7/Pitstop-2.7.apk)** | Install on Android 6.0 or later. [Release notes](https://github.com/Naeem-Feb17/PitStop/releases/tag/v2.7) · [Mirror](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/apk-downloads/Pitstop-2.7.apk) |
 | **[Excel template](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/templates/Pitstop.xlsx)** | Use this blank workbook to create your own Google Sheet. |
 | **[Apps Script](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/apps-script/Code.gs)** | Copy the entire file into the Apps Script editor in your Sheet. |
 
-**Already using Pitstop 2.5 or 2.6 from this repository?** Install the new APK over your current app. Keep your existing Sheet, URL and key. If saving already works, you can leave your script alone. Version 2.7 adds **Setup guide** and **Excel template** under **Sheet** and checks the APK download branch when GitHub Releases has no usable update.
+**Already using Pitstop 2.5 or 2.6 from this repository?** Tap **Sheet → Check updates → Update** or install the new APK over your current app. Keep your existing Sheet, URL and key. If saving already works, you can leave your script alone. Version 2.7 adds **Setup guide** and **Excel template** under **Sheet** and checks the APK download branch when GitHub Releases has no usable update.
 
 <details>
 <summary>Preview the workbook and its setup page</summary>
@@ -29,7 +29,7 @@ Use a computer for steps 1–4. You need a Google account that can deploy an App
 2. **Add the script.** Choose **Extensions → Apps Script**. Open [Code.gs](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/apps-script/Code.gs), copy everything, replace the sample code in the editor and click **Save**.
 3. **Get your private key.** Select **setup** in the function menu next to **Run**. Run it once, review the permissions and authorize it. Copy the 64 characters after **Android access key** in the execution log. Keep the key private, including in screenshots.
 4. **Get the web app URL.** Choose **Deploy → New deployment → Select type → Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone**. Click **Deploy**. Copy the **Web app URL** ending in `/exec`. Only the web app needs this access. The spreadsheet can stay private.
-5. **Connect your phone.** Install the [APK](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/apk-downloads/Pitstop-2.7.apk). In Pitstop, tap **Sheet**, paste the `/exec` URL and access key, then tap **Connect**. A green dot appears beside **Sheet**.
+5. **Connect your phone.** Install the [APK](https://github.com/Naeem-Feb17/PitStop/releases/download/v2.7/Pitstop-2.7.apk). In Pitstop, tap **Sheet**, paste the `/exec` URL and access key, then tap **Connect**. A green dot appears beside **Sheet**.
 6. **Save your first fill-up.** Enter the amount, price per litre and station, then tap **Save fill-up**. Check the row number shown on the button against the tab for your fill-up date.
 
 For example, ₹250 at ₹125/L adds **2.00 L** and **90 km** at the default 45 km/L. The example on **Start here** stays outside your totals.
@@ -71,4 +71,9 @@ Anyone with the web app URL and key can submit records and retrieve your latest 
 
 **Build locally.** Open the repository in Android Studio with JDK 17, Android SDK 35 and Gradle 8.9. With Gradle installed, run `gradle assembleDebug`. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. A debug build uses a different signing key.
 
-**Publish a build.** Increment both version fields in [app/build.gradle](app/build.gradle), then sign with the original release key. For GitHub Releases use a stable tag such as `v2.7` and attach `Pitstop-2.7.apk` or `Pitstop.apk`. For the download branch, publish the versioned APK and set `version.txt` to the numeric version in the same commit. The in-app installer checks the package name, higher version code and signing certificate.
+### Publish a signed update
+
+1. Increment both version fields in [app/build.gradle](app/build.gradle). Sign the APK with the same private release key as the installed app. Keep the key outside Git.
+2. On the [apk-downloads branch](https://github.com/Naeem-Feb17/PitStop/tree/apk-downloads), commit the versioned APK and `version.txt` together. For example, `Pitstop-2.7.apk` goes with `2.7`. This makes the build available to the 2.7+ fallback updater.
+3. Create a GitHub **draft release** for the source commit using the matching tag, such as `v2.7`. Attach the APK manually or run [Attach signed Pitstop APK](https://github.com/Naeem-Feb17/PitStop/actions/workflows/attach-apk.yml) on `main` with the numeric version and the APK’s SHA-256. The workflow verifies the file, package, version and Pitstop certificate before attaching it to the draft.
+4. Review the file and publish a **stable release**. This also makes the update visible to versions 2.5 and 2.6. The in-app installer checks the package name, higher version code and signing certificate.
