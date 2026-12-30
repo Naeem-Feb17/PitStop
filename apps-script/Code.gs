@@ -74,14 +74,17 @@ function doPost(event) {
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) return reply({error: 'The sheet is busy. Retry the save.'});
+  let step = 'opening the spreadsheet';
   try {
     const book = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
     const first = baseSheet(book);
     const next = book.getSheetByName(NEXT_TAB);
     const sheet = entry.date.startsWith('2027-') && next ? next : first;
+    step = 'checking the fuel log headers';
     checkSheet(sheet);
     const occupiedThrough = sheet.getLastRow();
     const last = lastFillUpRow(sheet, occupiedThrough);
+    step = 'checking whether the fill-up already exists';
     const existing = findEntryRow(sheet, entry.id);
     const column = odometerColumn(sheet);
     if (existing && sheet.getRange(existing, 2).getValue() !== '') {
@@ -98,10 +101,12 @@ function doPost(event) {
     const other = sheet === first ? next : first;
     const prior = other && findEntryRow(other, entry.id);
     if (prior && other.getRange(prior, 2).getValue() !== '') return savedRow(other, prior);
+    step = 'reading the opening distance';
     const carryForward = sheet.getName() === NEXT_TAB;
     if (carryForward && !Number.isFinite(sheet.getRange('G2').getValue())) {
       throw Error('2027!G2 must contain the opening lifetime kilometres.');
     }
+    step = 'finding the next fuel log row';
     let row = existing || last + 1;
     if (!existing) {
       const reserved = new Set(entryMetadata(sheet).map(item => item.getLocation().getRow().getRow()));
@@ -110,6 +115,7 @@ function doPost(event) {
     const previousRow = existing ? lastFillUpRow(sheet, row - 1) : last;
     let distanceFormula = '=D' + row + '*45';
     if (hasOdometer) {
+      step = 'preparing the odometer column';
       if (!prepareOdometerColumn(sheet, occupiedThrough, column)) {
         return reply({error: 'The odometer column is in use. Clear the odometer field to save this fill-up.', editEntry: true});
       }
@@ -128,22 +134,29 @@ function doPost(event) {
     }
     if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), row - sheet.getMaxRows());
     if (!existing) {
+      step = 'saving retry metadata';
       sheet.getRange(row, 1, 1, sheet.getMaxColumns()).addDeveloperMetadata(ENTRY_METADATA, entry.id);
       SpreadsheetApp.flush();
     }
+    step = 'formatting the fill-up date';
     sheet.getRange(row, 1).setNumberFormat('dd mmm yyyy');
     const totalFormula = carryForward ? '=$G$2+SUM($F$3:F' + row + ')' : '=SUM($F$2:F' + row + ')';
     const values = [
       date, entry.amount, entry.price, '=B' + row + '/C' + row, literal(entry.bunk),
       distanceFormula, totalFormula, literal(entry.type)
     ];
+    step = 'writing the fill-up row';
     sheet.getRange(row, 1, 1, values.length).setValues([values]);
     if (hasOdometer) sheet.getRange(row, column).setValue(entry.odometer);
     SpreadsheetApp.flush();
+    step = 'reading the saved distance';
     return savedRow(sheet, row);
   } catch (error) {
-    console.error(String(error));
-    return reply({error: 'The sheet could not be updated. Check the Apps Script execution log and retry.'});
+    const detail = String(error && error.message ? error.message : error)
+      .replace(/[A-Za-z0-9_-]{25,}/g, '[redacted]').replace(/\s+/g, ' ').slice(0, 240);
+    const message = 'Save failed while ' + step + '. ' + detail;
+    console.error(message);
+    return reply({error: message});
   } finally {
     lock.releaseLock();
   }
