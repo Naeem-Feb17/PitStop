@@ -2,6 +2,7 @@ const TAB = '2026';
 const NEXT_TAB = '2027';
 const HEADERS = ['date', 'amount', 'petrol price', 'litres', 'bunk', 'km', 'pridicuted km', 'type'];
 const ID_HEADER = 'App entry ID';
+const ENTRY_METADATA = 'pitstop-fill-up';
 const ODOMETER_HEADER = 'Odometer km';
 const ACTUAL_ODOMETER_HEADER = 'Actual Odometer';
 
@@ -10,7 +11,6 @@ function setup() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = baseSheet(book);
   checkSheet(sheet);
-  prepareEntryId(sheet);
   const properties = PropertiesService.getScriptProperties();
   const key = properties.getProperty('WRITE_KEY') ||
     Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
@@ -36,7 +36,7 @@ function doPost(event) {
       const book = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
       const next = book.getSheetByName(NEXT_TAB);
       if (next) checkSheet(next);
-      else requireEntryId(baseSheet(book));
+      else checkSheet(baseSheet(book));
       return reply({ok: true, odometerSupported: true});
     } catch (error) {
       console.error(String(error));
@@ -79,67 +79,63 @@ function doPost(event) {
     const first = baseSheet(book);
     const next = book.getSheetByName(NEXT_TAB);
     const sheet = entry.date.startsWith('2027-') && next ? next : first;
-    if (sheet && sheet.getName() === TAB) {
-      const [dateHeader] = sheet.getRange('A1:H1').getDisplayValues()[0];
-      const idHeader = sheet.getMaxColumns() >= 9 ? sheet.getRange('I1').getValue() : '';
-      if (String(dateHeader).trim().toLowerCase() !== 'date' || (idHeader && idHeader !== ID_HEADER)) {
-        return reply({error: '2026 needs Date in A1 and App entry ID in I1 before Pitstop can write to it.'});
-      }
-    }
-    prepareEntryId(sheet);
+    checkSheet(sheet);
     const occupiedThrough = sheet.getLastRow();
     const last = lastFillUpRow(sheet, occupiedThrough);
-    const existing = findEntry(sheet, entry.id, last);
-    if (existing) {
-      if (hasOdometer) {
-        const column = odometerColumn(sheet);
-        const cell = sheet.getRange(existing.getRow(), column);
+    const existing = findEntryRow(sheet, entry.id);
+    const column = odometerColumn(sheet);
+    if (existing && sheet.getRange(existing, 2).getValue() !== '') {
+      if (hasOdometer && prepareOdometerColumn(sheet, occupiedThrough, column)) {
+        const cell = sheet.getRange(existing, column);
         if (cell.getValue() === '' && !cell.getFormula()) {
-          if (!prepareOdometerColumn(sheet, occupiedThrough, column)) {
-            return reply({error: 'The odometer column is in use.', editEntry: true});
-          }
           cell.setValue(entry.odometer);
           SpreadsheetApp.flush();
         }
       }
-      return savedRow(sheet, existing.getRow());
+      return savedRow(sheet, existing);
     }
-    // A retry from before year-based routing may already be in the other tab.
+    // Pending requests from an older deployment may already be in the other tab.
     const other = sheet === first ? next : first;
-    if (other && other.getMaxColumns() >= 9 && other.getRange('I1').getValue() === ID_HEADER) {
-      const prior = findEntry(other, entry.id, lastFillUpRow(other, other.getLastRow()));
-      if (prior) return savedRow(other, prior.getRow());
-    }
+    const prior = other && findEntryRow(other, entry.id);
+    if (prior && other.getRange(prior, 2).getValue() !== '') return savedRow(other, prior);
     const carryForward = sheet.getName() === NEXT_TAB;
     if (carryForward && !Number.isFinite(sheet.getRange('G2').getValue())) {
       throw Error('2027!G2 must contain the opening lifetime kilometres.');
     }
-    const row = last + 1;
+    let row = existing || last + 1;
+    if (!existing) {
+      const reserved = new Set(entryMetadata(sheet).map(item => item.getLocation().getRow().getRow()));
+      while (reserved.has(row)) row++;
+    }
+    const previousRow = existing ? lastFillUpRow(sheet, row - 1) : last;
     let distanceFormula = '=D' + row + '*45';
-    const column = odometerColumn(sheet);
     if (hasOdometer) {
       if (!prepareOdometerColumn(sheet, occupiedThrough, column)) {
         return reply({error: 'The odometer column is in use. Clear the odometer field to save this fill-up.', editEntry: true});
       }
-      if (last > 1) {
-        const previous = sheet.getRange(last, column).getValue();
-        const previousDate = sheet.getRange(last, 1).getValue();
+      if (previousRow > 1) {
+        const previous = sheet.getRange(previousRow, column).getValue();
+        const previousDate = sheet.getRange(previousRow, 1).getValue();
         const previousSerial = previousDate instanceof Date
           ? dateSerial(Utilities.formatDate(previousDate, sheet.getParent().getSpreadsheetTimeZone(), 'yyyy-MM-dd'))
           : previousDate;
         if (Number.isFinite(previous) && entry.odometer > previous &&
             Number.isFinite(previousSerial) && date >= previousSerial) {
-          const letter = column === 11 ? 'K' : 'J';
-          distanceFormula = '=' + letter + row + '-' + letter + last;
+          const letter = String.fromCharCode(64 + column);
+          distanceFormula = '=' + letter + row + '-' + letter + previousRow;
         }
       }
     }
-    if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
+    if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), row - sheet.getMaxRows());
+    if (!existing) {
+      sheet.getRange(row, 1, 1, sheet.getMaxColumns()).addDeveloperMetadata(ENTRY_METADATA, entry.id);
+      SpreadsheetApp.flush();
+    }
     sheet.getRange(row, 1).setNumberFormat('dd mmm yyyy');
     const totalFormula = carryForward ? '=$G$2+SUM($F$3:F' + row + ')' : '=SUM($F$2:F' + row + ')';
     const values = [
       date, entry.amount, entry.price, '=B' + row + '/C' + row, literal(entry.bunk),
-      distanceFormula, totalFormula, literal(entry.type), entry.id
+      distanceFormula, totalFormula, literal(entry.type)
     ];
     sheet.getRange(row, 1, 1, values.length).setValues([values]);
     if (hasOdometer) sheet.getRange(row, column).setValue(entry.odometer);
@@ -206,9 +202,9 @@ function recordService(props, entry) {
 function latestFillUp(sheet) {
   for (let end = lastFillUpRow(sheet, sheet.getLastRow()); end > 1;) {
     const start = Math.max(2, end - 499);
-    const values = sheet.getRange(start, 1, end - start + 1, 9).getValues();
+    const values = sheet.getRange(start, 1, end - start + 1, 8).getValues();
     for (let index = values.length - 1; index >= 0; index--) {
-      const [date, amount, price, , bunk, , , type, id] = values[index];
+      const [date, amount, price, , bunk, , , type] = values[index];
       if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(price) || price <= 0) continue;
       const day = date instanceof Date
         ? Utilities.formatDate(date, sheet.getParent().getSpreadsheetTimeZone(), 'yyyy-MM-dd')
@@ -216,7 +212,10 @@ function latestFillUp(sheet) {
           ? new Date((Math.floor(date) - 25569) * 86400000).toISOString().slice(0, 10)
           : String(date);
       if (!Number.isFinite(dateSerial(day))) continue;
-      return Object.assign(rowSummary(sheet, start + index), {
+      const row = start + index;
+      const metadata = entryMetadata(sheet).find(item => item.getLocation().getRow().getRow() === row);
+      const id = metadata ? metadata.getValue() : legacyEntryIds(sheet) ? sheet.getRange(row, 9).getValue() : '';
+      return Object.assign(rowSummary(sheet, row), {
         entry: {date: day, amount, price, bunk: String(bunk), type: String(type), id: String(id)}
       });
     }
@@ -230,11 +229,12 @@ function lastFillUpRow(sheet, occupiedThrough) {
   const includeOdometer = sheet.getMaxColumns() >= column &&
     isOdometerHeader(sheet.getRange(1, column).getValue(), column);
   // Ignore prefilled calculations in D, F and G and monthly views farther right.
-  const inputColumns = [0, 1, 2, 4, 7, 8];
+  const inputColumns = [0, 1, 2, 4, 7];
+  if (legacyEntryIds(sheet)) inputColumns.push(8);
   if (includeOdometer) inputColumns.push(column - 1);
   for (let end = occupiedThrough; end > 1;) {
     const start = Math.max(2, end - 499);
-    const range = sheet.getRange(start, 1, end - start + 1, includeOdometer ? column : 9);
+    const range = sheet.getRange(start, 1, end - start + 1, includeOdometer ? Math.max(column, 9) : Math.min(sheet.getMaxColumns(), 9));
     const values = range.getValues();
     const formulas = range.getFormulas();
     for (let index = values.length - 1; index >= 0; index--) {
@@ -251,33 +251,41 @@ function baseSheet(book) {
   return book.getSheetByName(TAB) || book.getSheetByName('Sheet1');
 }
 
-function requireEntryId(sheet) {
-  checkSheet(sheet);
-  if (sheet.getMaxColumns() < 9 || sheet.getRange('I1').getValue() !== ID_HEADER) {
-    throw Error('Run setup again.');
-  }
+function legacyEntryIds(sheet) {
+  return sheet.getMaxColumns() >= 9 && sheet.getRange('I1').getValue() === ID_HEADER;
 }
 
-function prepareEntryId(sheet) {
-  checkSheet(sheet);
-  if (sheet.getMaxColumns() < 9) sheet.insertColumnsAfter(sheet.getMaxColumns(), 9 - sheet.getMaxColumns());
-  const header = sheet.getRange('I1');
-  if (header.getValue() === ID_HEADER) return;
-  if (!columnIsEmpty(sheet, 9, Math.max(1, sheet.getLastRow()))) throw Error('Column I is in use.');
-  header.setValue(ID_HEADER);
-  sheet.hideColumns(9);
+function entryMetadata(sheet, id) {
+  const finder = sheet.createDeveloperMetadataFinder().withKey(ENTRY_METADATA)
+    .withLocationType(SpreadsheetApp.DeveloperMetadataLocationType.ROW);
+  return (id ? finder.withValue(id) : finder).find();
 }
 
-function findEntry(sheet, id, last) {
-  return last > 1 ? sheet.getRange(2, 9, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext() : null;
+function findEntryRow(sheet, id) {
+  const metadata = entryMetadata(sheet, id)[0];
+  if (metadata) return metadata.getLocation().getRow().getRow();
+  const last = sheet.getLastRow();
+  if (!legacyEntryIds(sheet) || last < 2) return 0;
+  const legacy = sheet.getRange(2, 9, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
+  return legacy ? legacy.getRow() : 0;
 }
 
 function odometerColumn(sheet) {
-  return sheet.getName() === 'Sheet1' ? 10 : 11;
+  const width = Math.min(sheet.getMaxColumns(), 11);
+  const headers = sheet.getRange(1, 1, 1, width).getDisplayValues()[0];
+  for (let column = 9; column <= width; column++) {
+    if (isOdometerHeader(headers[column - 1])) return column;
+  }
+  const preferred = legacyEntryIds(sheet) ? 10 : 9;
+  for (let column = preferred; column <= 11; column++) {
+    if (!headers[column - 1]) return column;
+  }
+  return 11;
 }
 
-function isOdometerHeader(value, column) {
-  return value === ODOMETER_HEADER || (column === 11 && value === ACTUAL_ODOMETER_HEADER);
+function isOdometerHeader(value) {
+  return [ODOMETER_HEADER, ACTUAL_ODOMETER_HEADER]
+    .some(header => header.toLowerCase() === String(value).trim().toLowerCase());
 }
 
 function columnIsEmpty(sheet, column, last) {
@@ -293,7 +301,7 @@ function prepareOdometerColumn(sheet, last, column) {
   const header = sheet.getRange(1, column);
   if (isOdometerHeader(header.getValue(), column) && !header.getFormula()) return true;
   if (!columnIsEmpty(sheet, column, Math.max(1, last))) return false;
-  header.setValue(column === 11 ? ACTUAL_ODOMETER_HEADER : ODOMETER_HEADER);
+  header.setValue(sheet.getName() === 'Sheet1' ? ODOMETER_HEADER : ACTUAL_ODOMETER_HEADER);
   return true;
 }
 
@@ -309,7 +317,7 @@ function rowSummary(sheet, row) {
     row,
     predictedKm: Number.isFinite(total) ? total : null,
     distanceKm: Number.isFinite(distance) ? distance : null,
-    odometerUsed: /^=([JK])\d+-\1\d+$/.test(values.getFormulas()[0][0])
+    odometerUsed: /^=([IJK])\d+-\1\d+$/.test(values.getFormulas()[0][0])
   };
 }
 
@@ -324,9 +332,7 @@ function checkFuelHeaders(sheet, allowLegacyDateHeader) {
 }
 
 function checkSheet(sheet) {
-  checkFuelHeaders(sheet, false);
-  const header = sheet.getMaxColumns() >= 9 ? sheet.getRange('I1').getValue() : '';
-  if (header && header !== ID_HEADER) throw Error('Column I already has a header.');
+  checkFuelHeaders(sheet, sheet && sheet.getName() === TAB);
 }
 
 function literal(value) {
