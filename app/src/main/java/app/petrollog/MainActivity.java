@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private EditText amount, price, type, odometer;
     private Button date, save, connection, serviceLine, optionalToggle, fullChip, stationsMenu;
     private Button reserveLine;
+    private AppUpdates updates;
     private ProgressBar spinner;
     private JSONObject pending;
     private boolean sending, savingEntry, full;
@@ -58,6 +59,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        updates = new AppUpdates(this);
         prefs = getSharedPreferences("petrol", MODE_PRIVATE);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
@@ -324,6 +326,12 @@ public final class MainActivity extends Activity {
         refreshServiceCard();
         ServiceSchedule.schedule(this);
         syncLatest(false);
+        updates.resume();
+    }
+
+    @Override protected void onPause() {
+        updates.pause();
+        super.onPause();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -531,7 +539,9 @@ public final class MainActivity extends Activity {
         url.setText(prefs.getString("url", ""));
         key.setText(prefs.getString("key", ""));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Connect Google Sheet")
-            .setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Connect", null).create();
+            .setView(panel).setNegativeButton("Cancel", null)
+            .setNeutralButton("Check updates", (window, which) -> updates.check(true))
+            .setPositiveButton("Connect", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String address = url.getText().toString().trim();

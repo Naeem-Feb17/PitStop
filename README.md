@@ -34,3 +34,9 @@ Update your existing web app deployment with the bundled Code.gs to save odomete
 ## Refresh Last log
 
 Starting with Pitstop 2.2, reopening the app or tapping Last log refreshes the summary from Sheet1. If the last fill-up was removed, the summary falls back to the preceding entry, or disappears if there are no fill-ups. While offline, the app retains its cached summary. Deploy the matching Apps Script as a new version of your existing web app to enable refresh.
+
+## App updates
+
+Pitstop checks the public GitHub Releases feed when it opens. Use **Sheet → Check updates** to check manually. When prompted, tap **Update** and confirm installation in Android.
+
+For each future update, increment both Android version fields and publish a normal GitHub release tagged with the matching version, such as `v2.6`. Attach the APK as `Pitstop.apk` or `Pitstop-2.6.apk`. Sign updates with the same release key used for the installed APK. The app checks the downloaded package name, version code, and signing certificate before opening the installer.
