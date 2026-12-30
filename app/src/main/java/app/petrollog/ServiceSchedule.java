@@ -88,11 +88,27 @@ public final class ServiceSchedule extends BroadcastReceiver {
         return -1;
     }
 
+    static String detail(Context context, int index, String field) {
+        return prefs(context).getString("service_" + index + "_" + field, "");
+    }
+
+    static boolean record(Context context, int index, String date, String km, String amount) {
+        SharedPreferences.Editor edits = prefs(context).edit()
+            .putString("service_" + index + "_date", date)
+            .putString("service_" + index + "_km", km)
+            .putString("service_" + index + "_amount", amount);
+        return saveCompletion(context, index, true, edits);
+    }
+
     static boolean setCompleted(Context context, int index, boolean done) {
+        return saveCompletion(context, index, done, prefs(context).edit());
+    }
+
+    private static boolean saveCompletion(Context context, int index, boolean done, SharedPreferences.Editor edits) {
         int prev = next(context);
-        if (!prefs(context).edit().putBoolean("done_" + index, done).remove("notified_" + index).commit()) {
-            return false;
-        }
+        edits.putBoolean("done_" + index, done);
+        if (completed(context, index) != done) edits.remove("notified_" + index);
+        if (!edits.commit()) return false;
         if (prev != next(context)) context.getSystemService(NotificationManager.class).cancel(REMINDER_ID);
         schedule(context);
         return true;

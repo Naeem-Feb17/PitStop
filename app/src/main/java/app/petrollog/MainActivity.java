@@ -366,6 +366,12 @@ public final class MainActivity extends Activity {
             ServiceSchedule.Visit visit = ServiceSchedule.VISITS[index];
             descriptions[index] = visit.name + " · " + visit.type + "\n" +
                 visit.dates() + "\n" + visit.km + " km";
+            String recordedDate = ServiceSchedule.detail(this, index, "date");
+            if (!recordedDate.isEmpty()) {
+                descriptions[index] += "\nRecorded " + recordedDate + " · " +
+                    ServiceSchedule.detail(this, index, "km") + " km · ₹" +
+                    ServiceSchedule.detail(this, index, "amount");
+            }
             checked[index] = ServiceSchedule.completed(this, index);
         }
         AlertDialog.Builder checklist = new AlertDialog.Builder(this).setTitle("Service checklist")
@@ -376,11 +382,76 @@ public final class MainActivity extends Activity {
                 }
                 refreshServiceCard();
             })
-            .setPositiveButton("Close", null);
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Record service", (dialog, which) -> chooseServiceToRecord());
         if (!ServiceSchedule.canNotify(this)) {
             checklist.setNeutralButton("Enable reminders", (dialog, which) -> enableReminders());
         }
         checklist.show();
+    }
+
+    private void chooseServiceToRecord() {
+        String[] names = new String[ServiceSchedule.VISITS.length];
+        for (int index = 0; index < names.length; index++) {
+            names[index] = ServiceSchedule.VISITS[index].name;
+        }
+        new AlertDialog.Builder(this).setTitle("Choose a service")
+            .setItems(names, (dialog, index) -> serviceRecordDialog(index))
+            .setNegativeButton("Back", (dialog, which) -> openChecklist()).show();
+    }
+
+    private void serviceRecordDialog(int index) {
+        Calendar serviceDate = Calendar.getInstance();
+        SimpleDateFormat storedDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        String previousDate = ServiceSchedule.detail(this, index, "date");
+        if (!previousDate.isEmpty()) {
+            try {
+                serviceDate.setTime(storedDate.parse(previousDate));
+            } catch (java.text.ParseException ignored) { }
+        }
+
+        LinearLayout panel = column();
+        panel.setPadding(dp(22), dp(8), dp(22), dp(8));
+        add(panel, fieldLabel("SERVICE DATE"), 0);
+        Button dateButton = action(displayDate(serviceDate.getTime()), 15, INK, FILL, 12, 44);
+        add(panel, dateButton, 4);
+        dateButton.setOnClickListener(view -> {
+            DatePickerDialog picker = new DatePickerDialog(this, (widget, year, month, day) -> {
+                serviceDate.set(year, month, day);
+                dateButton.setText(displayDate(serviceDate.getTime()));
+            }, serviceDate.get(Calendar.YEAR), serviceDate.get(Calendar.MONTH),
+                serviceDate.get(Calendar.DAY_OF_MONTH));
+            picker.getDatePicker().setMaxDate(System.currentTimeMillis());
+            picker.show();
+        });
+
+        LinearLayout readings = row();
+        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        EditText km = field(pairColumn(readings, false), "ODOMETER KM", "750", decimal, 16);
+        EditText paid = field(pairColumn(readings, true), "AMOUNT PAID (₹)", "0.00", decimal, 16);
+        add(panel, readings, 12);
+        km.setText(ServiceSchedule.detail(this, index, "km"));
+        paid.setText(ServiceSchedule.detail(this, index, "amount"));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(ServiceSchedule.VISITS[index].name)
+            .setView(scroll).setNegativeButton("Back", (window, which) -> chooseServiceToRecord())
+            .setPositiveButton("Save service", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            Double reading = number(km, 0);
+            Double amountPaid = number(paid, 0);
+            if (reading == null || amountPaid == null) return;
+            if (!ServiceSchedule.record(this, index, storedDate.format(serviceDate.getTime()),
+                km.getText().toString().trim(), paid.getText().toString().trim())) {
+                android.widget.Toast.makeText(this, "Could not save service details.", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            refreshServiceCard();
+            openChecklist();
+        });
     }
 
     private void settings() {
