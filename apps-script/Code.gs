@@ -34,7 +34,9 @@ function doPost(event) {
   if (entry.action === 'check') {
     try {
       const book = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
-      requireEntryId(baseSheet(book));
+      const next = book.getSheetByName(NEXT_TAB);
+      if (next) checkSheet(next);
+      else requireEntryId(baseSheet(book));
       return reply({ok: true, odometerSupported: true});
     } catch (error) {
       console.error(String(error));
@@ -45,10 +47,12 @@ function doPost(event) {
     try {
       const book = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
       const first = baseSheet(book);
-      requireEntryId(first);
       const next = book.getSheetByName(NEXT_TAB);
       if (next) checkSheet(next);
-      return reply((next && latestFillUp(next)) || latestFillUp(first) || {ok: true, entry: null});
+      const newest = next && latestFillUp(next);
+      if (newest) return reply(newest);
+      if (first) checkFuelHeaders(first, true);
+      return reply((first && latestFillUp(first)) || {ok: true, entry: null});
     } catch (error) {
       console.error(String(error));
       return reply({error: 'The last fill-up could not be loaded.'});
@@ -73,9 +77,15 @@ function doPost(event) {
   try {
     const book = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
     const first = baseSheet(book);
-    requireEntryId(first);
     const next = book.getSheetByName(NEXT_TAB);
     const sheet = entry.date.startsWith('2027-') && next ? next : first;
+    if (sheet && sheet.getName() === TAB) {
+      const [dateHeader] = sheet.getRange('A1:H1').getDisplayValues()[0];
+      const idHeader = sheet.getMaxColumns() >= 9 ? sheet.getRange('I1').getValue() : '';
+      if (String(dateHeader).trim().toLowerCase() !== 'date' || (idHeader && idHeader !== ID_HEADER)) {
+        return reply({error: '2026 needs Date in A1 and App entry ID in I1 before Pitstop can write to it.'});
+      }
+    }
     prepareEntryId(sheet);
     const occupiedThrough = sheet.getLastRow();
     const last = lastFillUpRow(sheet, occupiedThrough);
@@ -303,11 +313,18 @@ function rowSummary(sheet, row) {
   };
 }
 
-function checkSheet(sheet) {
-  if (!sheet || sheet.getRange('A1:H1').getDisplayValues()[0].some(
-      (name, index) => String(name).trim().toLowerCase() !== HEADERS[index])) {
+function checkFuelHeaders(sheet, allowLegacyDateHeader) {
+  if (!sheet || sheet.getRange('A1:H1').getDisplayValues()[0].some((name, index) => {
+    const header = String(name).trim().toLowerCase();
+    if (allowLegacyDateHeader && index === 0 && header === 'column 1') return false;
+    return header !== HEADERS[index];
+  })) {
     throw Error('Expected the uploaded workbook’s petrol log in columns A–H.');
   }
+}
+
+function checkSheet(sheet) {
+  checkFuelHeaders(sheet, false);
   const header = sheet.getMaxColumns() >= 9 ? sheet.getRange('I1').getValue() : '';
   if (header && header !== ID_HEADER) throw Error('Column I already has a header.');
 }
