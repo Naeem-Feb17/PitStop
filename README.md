@@ -1,42 +1,74 @@
-# Pitstop source
+# Pitstop
 
-The Android code is in app/src/main/java/app/petrollog/MainActivity.java.
-The Google Apps Script is in apps-script/Code.gs. It is attached to the Google Sheets copy of the workbook.
+![Pitstop preview showing a ₹250 fill-up saved from Android to the 2026 fuel log](docs/pitstop.png)
 
-## How entries reach the sheet
+Record fuel purchases and service bills on Android. Pitstop sends them to a Google Sheet in your own Drive, where you can see monthly spending, litres and distance.
 
-In Pitstop, the user enters their Google Apps Script web app URL ending in /exec and their access key. When they tap Save fill-up, the app sends the fill-up, access key and a unique entry ID over HTTPS. Google runs doPost in the deployed Apps Script. The script checks the key, appends the entry to Sheet1, adds the litres and kilometre formulas, and returns the row number. A retry uses the same entry ID to avoid a duplicate row.
+## Downloads
 
-Google hosts the script and the spreadsheet. The APK runs on the phone. The download page only distributes the files.
+| File | What to do with it |
+| --- | --- |
+| **[Pitstop 2.7 APK](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/apk-downloads/Pitstop-2.7.apk)** | Install on Android 6.0 or later. |
+| **[Excel template](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/templates/Pitstop.xlsx)** | Use this blank workbook to create your own Google Sheet. |
+| **[Apps Script](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/apps-script/Code.gs)** | Copy the entire file into the Apps Script editor in your Sheet. |
 
-## Edit the Android app
+**Already using Pitstop 2.5 or 2.6 from this repository?** Install the new APK over your current app. Keep your existing Sheet, URL and key. If saving already works, you can leave your script alone. Version 2.7 adds **Setup guide** and **Excel template** under **Sheet** and checks the APK download branch when GitHub Releases has no usable update.
 
-Open this folder as a project in Android Studio. This configuration uses JDK 17, Gradle 8.9 and Android SDK 35. Use Gradle 8.9 as the local Gradle distribution or create a wrapper with an installed copy of Gradle 8.9 by running gradle wrapper. Build with Android Studio or run gradle assembleDebug. An APK built with a different signing key cannot update an installed copy in place. Keep your original signing key private when building updates.
+<details>
+<summary>Preview the workbook and its setup page</summary>
 
-## Edit the online script
+![Start here tab with instructions, blank annual totals and a separate example fill-up](docs/workbook.png)
 
-Open the Google Sheet and choose Extensions → Apps Script. Edit and save Code.gs there. To update the live version and keep the same /exec URL, choose Deploy → Manage deployments, edit the existing web app deployment, select New version, then deploy. The original setup function initializes the private key and the hidden retry-ID column. A normal code update does not require resetting the key.
+</details>
 
-## Service reminders
+## Setup
 
-ServiceSchedule.java contains the seven service windows from the workbook. The phone stores checkmarks. Enable notifications to receive a reminder on the first day of the next unchecked service window, around 9 am local time. If the first day has already passed, the app issues the reminder when it can. Android can delay delivery. The kilometre ranges are displayed as a reference.
+Use a computer for steps 1–4. You need a Google account that can deploy an Apps Script web app with **Anyone** access.
 
-## Recent fill-up
+1. **Create your own Sheet.** Upload [Pitstop.xlsx](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/templates/Pitstop.xlsx) to [Google Drive](https://drive.google.com/). Open it with Google Sheets and choose **File → Save as Google Sheets**. Continue in the new Google Sheets copy. Keep its sharing set to **Restricted**.
+2. **Add the script.** Choose **Extensions → Apps Script**. Open [Code.gs](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/apps-script/Code.gs), copy everything, replace the sample code in the editor and click **Save**.
+3. **Get your private key.** Select **setup** in the function menu next to **Run**. Run it once, review the permissions and authorize it. Copy the 64 characters after **Android access key** in the execution log. Keep the key private, including in screenshots.
+4. **Get the web app URL.** Choose **Deploy → New deployment → Select type → Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone**. Click **Deploy**. Copy the **Web app URL** ending in `/exec`. Only the web app needs this access. The spreadsheet can stay private.
+5. **Connect your phone.** Install the [APK](https://raw.githubusercontent.com/Naeem-Feb17/PitStop/apk-downloads/Pitstop-2.7.apk). In Pitstop, tap **Sheet**, paste the `/exec` URL and access key, then tap **Connect**. A green dot appears beside **Sheet**.
+6. **Save your first fill-up.** Enter the amount, price per litre and station, then tap **Save fill-up**. Check the row number shown on the button against the tab for your fill-up date.
 
-After a successful save, the app shows the latest fill-up and the running predicted-km total returned from column G. It also shows the per-fill-up estimate at 45 km/L. To enable the running total, update the existing web app deployment with this version of Code.gs. The total appears after a fill-up is saved with the updated app and script.
+For example, ₹250 at ₹125/L adds **2.00 L** and **90 km** at the default 45 km/L. The example on **Start here** stays outside your totals.
 
-## Quick amounts and odometer
+## Find your records
 
-The amount chips fill in common rupee values. Full selects or recalls the amount from your last fill-up marked Full on this phone. If there is no previous amount, enter what you paid.
+| Tab | What it contains |
+| --- | --- |
+| **Start here** | Setup links and annual totals for fuel, service costs and distance. |
+| **2026** | Fuel entries from row 2, with monthly totals in columns L–Q. |
+| **2027** | Fuel entries from row 3. Leave G2 in place so the running total carries over from 2026. |
+| **Services** | Seven service windows, completion dates, odometer readings, amounts and status. |
 
-Update your existing web app deployment with the bundled Code.gs to save odometer readings in column J. For consecutive fill-ups with increasing readings in date order, the app uses the distance between readings for that interval. Otherwise it shows the 45 km/L estimate. Existing sheet rows are preserved.
+The template covers **2026 and 2027**. The script selects the 2027 tab for 2027 dates and uses the base tab for other dates. The template includes formulas and monthly summaries through row 1001. Blue cells accept manual entries, and green columns calculate litres, distance and the running total.
 
-## Refresh Last log
+- **Fuel and mileage.** Use a quick amount or type your own. **Full** recalls the last amount marked Full on this phone. Expand **Fuel type or odometer** to enter a reading. Consecutive increasing readings on the same tab in date order give the interval distance. Otherwise the estimate uses 45 km/L. **Predicted km** is the running total of logged distances.
+- **Last log.** Tap the summary or reopen the app to refresh it. To remove a fuel entry without disturbing the monthly table, clear only that entry’s cells in A–J. Pitstop looks for the last valid row in 2027, then 2026. While offline, it shows the cached summary.
+- **Service records.** Tap the next service → **Record service** → select the visit. Enter the date, odometer and bill, including ₹0 for a free visit. Tap **Save service**. Saving again updates that visit. A checklist tick alone stays on the phone. Pending service details retry when Pitstop reopens.
+- **Reminders.** Enable notifications for the next unchecked service window. The seven dates and km ranges are built into [ServiceSchedule.java](app/src/main/java/app/petrollog/ServiceSchedule.java). Check your vehicle manual before relying on them. Editing dates in the workbook leaves the phone reminders unchanged.
+- **1 L reserve.** Tap the reserve line and enter starting litres, starting km and current km. Update the readings yourself after driving or refuelling. The warning appears at an estimated 1 L or less. Always check the vehicle’s fuel gauge.
 
-Starting with Pitstop 2.2, reopening the app or tapping Last log refreshes the summary from Sheet1. If the last fill-up was removed, the summary falls back to the preceding entry, or disappears if there are no fill-ups. While offline, the app retains its cached summary. Deploy the matching Apps Script as a new version of your existing web app to enable refresh.
+## Troubleshooting
 
-## App updates
+| If you see | What to check |
+| --- | --- |
+| **Extensions** is missing | Convert the Excel upload with **File → Save as Google Sheets** first. |
+| Connection or key error | Use the web app’s `/exec` URL and the **setup** key from the same script project. Review deployment access. |
+| **Retry save** | Check your connection and the on-screen error, then retry the pending entry. The script stores its retry ID in Google Sheets row metadata. No visible ID column is needed. |
+| Header error or missing odometer | Compare A–H with the template. Use **Actual Odometer** in J. The current script also accepts the original spelling `pridicuted km` and recognizes older odometer columns in I–K. |
+| Services or refresh fail | Update the existing web app deployment using the steps below. Keep one row per service on **Services**. |
 
-Pitstop checks the public GitHub Releases feed when it opens. Use **Sheet → Check updates** to check manually. When prompted, tap **Update** and confirm installation in Android.
+Anyone with the web app URL and key can submit records and retrieve your latest fill-up. Do not publish the key or a populated workbook. If the key leaks, delete only `WRITE_KEY` in **Apps Script → Project Settings → Script Properties**, run **setup** again and reconnect each phone with the new key.
 
-For each future update, increment both Android version fields and publish a normal GitHub release tagged with the matching version, such as `v2.6`. Attach the APK as `Pitstop.apk` or `Pitstop-2.6.apk`. Sign updates with the same release key used for the installed APK. The app checks the downloaded package name, version code, and signing certificate before opening the installer.
+## Updates and development
+
+**Update the script.** Replace the code in your existing Apps Script project with [Code.gs](apps-script/Code.gs) and save. Choose **Deploy → Manage deployments → Edit → Version → New version → Deploy**. This keeps your URL and key. Use this script for the new template’s **Predicted km** header. A GitHub change alone does not deploy to Google.
+
+**Update Android.** Tap **Sheet → Check updates** or use the direct APK link above. Pitstop checks GitHub Releases, then the [download branch](https://github.com/Naeem-Feb17/PitStop/tree/apk-downloads) when needed. Android asks before installing. An in-place update needs the same package and signing key.
+
+**Build locally.** Open the repository in Android Studio with JDK 17, Android SDK 35 and Gradle 8.9. With Gradle installed, run `gradle assembleDebug`. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. A debug build uses a different signing key.
+
+**Publish a build.** Increment both version fields in [app/build.gradle](app/build.gradle), then sign with the original release key. For GitHub Releases use a stable tag such as `v2.7` and attach `Pitstop-2.7.apk` or `Pitstop.apk`. For the download branch, publish the versioned APK and set `version.txt` to the numeric version in the same commit. The in-app installer checks the package name, higher version code and signing certificate.

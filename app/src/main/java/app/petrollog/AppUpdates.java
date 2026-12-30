@@ -28,6 +28,7 @@ import org.json.JSONObject;
 
 final class AppUpdates {
     private static final String RELEASES = "https://api.github.com/repos/Naeem-Feb17/PitStop/releases/latest";
+    private static final String DOWNLOADS = "https://raw.githubusercontent.com/Naeem-Feb17/PitStop/apk-downloads/";
     private static final String MIME = "application/vnd.android.package-archive";
     private static final String APK = "pitstop-update.apk";
     private final Activity activity;
@@ -73,23 +74,21 @@ final class AppUpdates {
         checked = true;
         new Thread(() -> {
             try {
-                JSONObject release = fetchRelease();
-                String tag = release.optString("tag_name");
                 String installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
-                Uri asset = newer(tag, installed) ? findAsset(release, tag) : null;
+                Update update = findUpdate(installed);
                 activity.runOnUiThread(() -> {
                     checking = false;
                     if (!active || activity.isFinishing()) {
                         checked = false;
                         return;
                     }
-                    if (asset != null) {
+                    if (update != null) {
                         new AlertDialog.Builder(activity).setTitle("Pitstop update available")
-                            .setMessage("Version " + tag + " is ready to download.")
+                            .setMessage("Version " + update.version + " is ready to download.")
                             .setNegativeButton("Later", null)
-                            .setPositiveButton("Update", (dialog, which) -> download(asset)).show();
+                            .setPositiveButton("Update", (dialog, which) -> download(update.asset)).show();
                     } else if (manual) {
-                        toast(release.length() == 0 ? "No Pitstop update is published." : "No newer Pitstop APK is available.");
+                        toast("Pitstop " + installed + " is up to date.");
                     }
                 });
             } catch (Exception error) {
@@ -102,15 +101,48 @@ final class AppUpdates {
         }, "pitstop-update-check").start();
     }
 
-    private JSONObject fetchRelease() throws Exception {
-        HttpURLConnection request = (HttpURLConnection) new URL(RELEASES).openConnection();
+    private static final class Update {
+        final String version;
+        final Uri asset;
+
+        Update(String version, Uri asset) {
+            this.version = version;
+            this.asset = asset;
+        }
+    }
+
+    private Update findUpdate(String installed) throws Exception {
+        // Some signed builds are distributed from the downloads branch only.
+        try {
+            String json = fetch(RELEASES, "application/vnd.github+json", 262144);
+            if (!json.isEmpty()) {
+                JSONObject release = new JSONObject(json);
+                String tag = release.optString("tag_name");
+                if (newer(tag, installed)) {
+                    Uri asset = findAsset(release, tag);
+                    if (asset != null) return new Update(tag, asset);
+                }
+            }
+        } catch (java.io.IOException | org.json.JSONException unavailable) {
+            // The public GitHub API can be rate limited. Try the signed build channel.
+        }
+        String version = fetch(DOWNLOADS + "version.txt", "text/plain", 32).trim();
+        if (!version.matches("[0-9]{1,5}\\.[0-9]{1,5}(\\.[0-9]{1,5})?")) {
+            throw new java.io.IOException("Invalid Pitstop version.");
+        }
+        return newer(version, installed)
+            ? new Update(version, Uri.parse(DOWNLOADS + "Pitstop-" + version + ".apk")) : null;
+    }
+
+    private String fetch(String address, String accept, int limit) throws java.io.IOException {
+        HttpURLConnection request = (HttpURLConnection) new URL(address).openConnection();
         try {
             request.setConnectTimeout(8000);
             request.setReadTimeout(10000);
             request.setInstanceFollowRedirects(false);
-            request.setRequestProperty("Accept", "application/vnd.github+json");
+            request.setRequestProperty("Accept", accept);
             int status = request.getResponseCode();
-            if (status == 404) return new JSONObject();
+            if (status == 404 && RELEASES.equals(address)) return "";
             if (status != 200) throw new java.io.IOException("Release request failed.");
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                     request.getInputStream(), StandardCharsets.UTF_8))) {
@@ -118,9 +150,9 @@ final class AppUpdates {
                 char[] buffer = new char[4096];
                 for (int count; (count = reader.read(buffer)) != -1;) {
                     data.append(buffer, 0, count);
-                    if (data.length() > 262144) throw new java.io.IOException("Release response is too large.");
+                    if (data.length() > limit) throw new java.io.IOException("Update response is too large.");
                 }
-                return new JSONObject(data.toString());
+                return data.toString();
             }
         } finally {
             request.disconnect();
@@ -141,7 +173,7 @@ final class AppUpdates {
         return false;
     }
 
-    private Uri findAsset(JSONObject release, String tag) throws Exception {
+    private Uri findAsset(JSONObject release, String tag) throws org.json.JSONException {
         JSONArray assets = release.getJSONArray("assets");
         for (int index = 0; index < assets.length(); index++) {
             JSONObject asset = assets.getJSONObject(index);

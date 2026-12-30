@@ -1,6 +1,6 @@
 const TAB = '2026';
 const NEXT_TAB = '2027';
-const HEADERS = ['date', 'amount', 'petrol price', 'litres', 'bunk', 'km', 'pridicuted km', 'type'];
+const HEADERS = ['date', 'amount', 'petrol price', 'litres', 'bunk', 'km', 'predicted km', 'type'];
 const ID_HEADER = 'App entry ID';
 const ENTRY_METADATA = 'pitstop-fill-up';
 const ODOMETER_HEADER = 'Odometer km';
@@ -338,9 +338,10 @@ function checkFuelHeaders(sheet, allowLegacyDateHeader) {
   if (!sheet || sheet.getRange('A1:H1').getDisplayValues()[0].some((name, index) => {
     const header = String(name).trim().toLowerCase();
     if (allowLegacyDateHeader && index === 0 && header === 'column 1') return false;
+    if (index === 6 && header === 'pridicuted km') return false; // Original workbooks
     return header !== HEADERS[index];
   })) {
-    throw Error('Expected the uploaded workbook’s petrol log in columns A–H.');
+    throw Error('Check the fuel tab name and headers A–H against the Pitstop template.');
   }
 }
 

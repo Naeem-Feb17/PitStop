@@ -592,6 +592,15 @@ public final class MainActivity extends Activity {
     private void settings() {
         LinearLayout panel = column();
         panel.setPadding(dp(22), dp(4), dp(22), dp(4));
+        LinearLayout resources = row();
+        Button guide = action("Setup guide ↗", 14, GREEN, Color.TRANSPARENT, 8, 48);
+        Button template = action("Excel template ↗", 14, GREEN, Color.TRANSPARENT, 8, 48);
+        guide.setOnClickListener(view -> openResource("https://github.com/Naeem-Feb17/PitStop#setup"));
+        template.setOnClickListener(view -> openResource(
+            "https://raw.githubusercontent.com/Naeem-Feb17/PitStop/main/templates/Pitstop.xlsx"));
+        resources.addView(guide, new LinearLayout.LayoutParams(0, -2, 1));
+        resources.addView(template, new LinearLayout.LayoutParams(0, -2, 1));
+        add(panel, resources, 0);
         EditText url = field(panel, "Apps Script web app URL", "https://script.google.com/macros/s/…/exec",
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 400);
         panel.addView(new View(this), new LinearLayout.LayoutParams(1, dp(10)));
@@ -599,8 +608,10 @@ public final class MainActivity extends Activity {
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, 100);
         url.setText(prefs.getString("url", ""));
         key.setText(prefs.getString("key", ""));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Connect Google Sheet")
-            .setView(panel).setNegativeButton("Cancel", null)
+            .setView(scroll).setNegativeButton("Cancel", null)
             .setNeutralButton("Check updates", (window, which) -> updates.check(true))
             .setPositiveButton("Connect", null).create();
         dialog.show();
@@ -624,6 +635,16 @@ public final class MainActivity extends Activity {
             try { check.put("action", "check"); } catch (Exception error) { throw new IllegalStateException(error); }
             submit(address, accessKey, check, true);
         });
+    }
+
+    private void openResource(String address) {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(address)));
+        } catch (android.content.ActivityNotFoundException error) {
+            android.widget.Toast.makeText(this, "Open github.com/Naeem-Feb17/PitStop in a browser.",
+                android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private void saveEntry() {
