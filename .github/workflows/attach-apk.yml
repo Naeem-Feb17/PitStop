@@ -1,0 +1,50 @@
+name: Attach signed Pitstop APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version of the signed APK and matching draft release (for example 2.7)"
+        required: true
+        type: string
+      sha256:
+        description: "Expected SHA-256 of the signed APK"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ inputs.version }}
+      EXPECTED_SHA256: ${{ inputs.sha256 }}
+    steps:
+      - name: Verify package, version and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          apk="Pitstop-$VERSION.apk"
+          curl --fail --silent --show-error --max-time 30 -o "$apk" \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/apk-downloads/$apk"
+          echo "$EXPECTED_SHA256  $apk" | sha256sum --check
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$tools" verify --print-certs "$apk" > signing.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: c38834ea87e907376ed935267d265f113897bb149fc0e3b8a06bd21df4079dab' signing.txt
+          test "$(grep -c 'certificate SHA-256 digest:' signing.txt)" = 1
+          "$(dirname "$tools")/aapt2" dump badging "$apk" > package.txt
+          grep -F "package: name='app.petrollog' " package.txt | grep -F "versionName='$VERSION'"
+      - name: Attach to an existing draft without replacing any files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "v$VERSION" "Pitstop-$VERSION.apk" -R "$GITHUB_REPOSITORY"
