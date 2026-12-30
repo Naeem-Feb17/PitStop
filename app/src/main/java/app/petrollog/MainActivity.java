@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private AutoCompleteTextView bunk;
     private EditText amount, price, type, odometer;
     private Button date, save, connection, serviceLine, optionalToggle, fullChip, stationsMenu;
+    private Button reserveLine;
     private ProgressBar spinner;
     private JSONObject pending;
     private boolean sending, savingEntry, full;
@@ -129,6 +130,12 @@ public final class MainActivity extends Activity {
         serviceLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         serviceLine.setOnClickListener(view -> openChecklist());
         add(page, serviceLine, 0);
+        reserveLine = action("", 13, MUTED, Color.TRANSPARENT, 8, 42);
+        reserveLine.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        reserveLine.setPadding(0, 0, 0, 0);
+        reserveLine.setOnClickListener(view -> openFuelReserve());
+        add(page, reserveLine, 0);
+        refreshFuelReserve();
         divider(page, 0);
 
         LinearLayout dates = row();
@@ -451,6 +458,65 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
             refreshServiceCard();
             openChecklist();
+        });
+    }
+
+    private void refreshFuelReserve() {
+        if (!prefs.contains("reserveFuel")) {
+            reserveLine.setText("Set up 1 L fuel reserve  ›");
+            return;
+        }
+        double fuel = Double.parseDouble(prefs.getString("reserveFuel", "0"));
+        double start = Double.parseDouble(prefs.getString("reserveStartKm", "0"));
+        double current = Double.parseDouble(prefs.getString("reserveCurrentKm", "0"));
+        double remaining = estimatedFuelRemaining(fuel, start, current);
+        String prefix = remaining <= 1.0 ? "Refuel soon · " : "Fuel reserve · ";
+        reserveLine.setText(String.format(Locale.getDefault(), "%s%.2f L est. at %s km  ›",
+            prefix, remaining, java.text.NumberFormat.getNumberInstance().format(current)));
+        reserveLine.setTextColor(remaining <= 1.0 ? INK : MUTED);
+    }
+
+    static double estimatedFuelRemaining(double fuel, double startKm, double currentKm) {
+        return Math.max(0, fuel - (currentKm - startKm) / 45.0);
+    }
+
+    private void openFuelReserve() {
+        LinearLayout panel = column();
+        panel.setPadding(dp(22), dp(8), dp(22), dp(8));
+        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        EditText fuel = field(panel, "STARTING FUEL (L)", "Litres in tank at starting reading", decimal, 16);
+        LinearLayout readings = row();
+        EditText start = field(pairColumn(readings, false), "STARTING KM", "528", decimal, 16);
+        EditText current = field(pairColumn(readings, true), "CURRENT KM", "550", decimal, 16);
+        add(panel, readings, 12);
+        add(panel, label("Use a known fuel level and its odometer reading. After refuelling, update the starting values. Estimates use 45 km/L.", 13, MUTED), 12);
+        fuel.setText(prefs.getString("reserveFuel", ""));
+        start.setText(prefs.getString("reserveStartKm", ""));
+        current.setText(prefs.getString("reserveCurrentKm", ""));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("1 L fuel reserve").setView(scroll)
+            .setNegativeButton("Cancel", null).setPositiveButton("Update estimate", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            Double litres = number(fuel, 0);
+            Double startKm = number(start, 0);
+            Double currentKm = number(current, 0);
+            if (litres == null || startKm == null || currentKm == null) return;
+            if (currentKm < startKm) {
+                current.setError("Enter a reading at or above the starting km.");
+                return;
+            }
+            boolean saved = prefs.edit().putString("reserveFuel", litres.toString())
+                .putString("reserveStartKm", startKm.toString())
+                .putString("reserveCurrentKm", currentKm.toString()).commit();
+            if (saved) {
+                dialog.dismiss();
+                refreshFuelReserve();
+            } else {
+                android.widget.Toast.makeText(this, "Could not save the fuel estimate.", android.widget.Toast.LENGTH_SHORT).show();
+            }
         });
     }
 
