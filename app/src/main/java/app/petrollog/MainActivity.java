@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private Button date, save, connection, serviceLine, optionalToggle, fullChip, stationsMenu;
     private Button reserveLine;
     private AppUpdates updates;
+    private boolean syncingService;
     private ProgressBar spinner;
     private JSONObject pending;
     private boolean sending, savingEntry, full;
@@ -327,6 +328,7 @@ public final class MainActivity extends Activity {
         ServiceSchedule.schedule(this);
         syncLatest(false);
         updates.resume();
+        syncServices(false);
     }
 
     @Override protected void onPause() {
@@ -386,6 +388,9 @@ public final class MainActivity extends Activity {
                 descriptions[index] += "\nRecorded " + recordedDate + " · " +
                     ServiceSchedule.detail(this, index, "km") + " km · ₹" +
                     ServiceSchedule.detail(this, index, "amount");
+            }
+            if (!ServiceSchedule.detail(this, index, "pending").isEmpty()) {
+                descriptions[index] += "\nWaiting to sync to Google Sheets";
             }
             checked[index] = ServiceSchedule.completed(this, index);
         }
@@ -459,14 +464,70 @@ public final class MainActivity extends Activity {
             Double amountPaid = number(paid, 0);
             if (reading == null || amountPaid == null) return;
             if (!ServiceSchedule.record(this, index, storedDate.format(serviceDate.getTime()),
-                km.getText().toString().trim(), paid.getText().toString().trim())) {
+                reading.toString(), amountPaid.toString())) {
                 android.widget.Toast.makeText(this, "Could not save service details.", android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
             dialog.dismiss();
             refreshServiceCard();
             openChecklist();
+            syncServices(true);
         });
+    }
+
+    private void syncServices(boolean report) {
+        if (syncingService) return;
+        if (!connected()) {
+            if (report) serviceMessage("Saved on your phone. Connect Google Sheets to sync.");
+            return;
+        }
+        int index = 0;
+        while (index < ServiceSchedule.VISITS.length &&
+            ServiceSchedule.detail(this, index, "pending").isEmpty()) index++;
+        if (index == ServiceSchedule.VISITS.length) return;
+
+        final int service = index;
+        String revision = ServiceSchedule.detail(this, service, "pending");
+        String date = ServiceSchedule.detail(this, service, "date");
+        String odometer = ServiceSchedule.detail(this, service, "km");
+        String amount = ServiceSchedule.detail(this, service, "amount");
+        String url = prefs.getString("url", "");
+        String key = prefs.getString("key", "");
+        syncingService = true;
+        new Thread(() -> {
+            try {
+                JSONObject result = send(url, new JSONObject().put("action", "recordService")
+                    .put("service", service + 1).put("date", date).put("odometer", Double.parseDouble(odometer))
+                    .put("amount", Double.parseDouble(amount)).put("key", key));
+                runOnUiThread(() -> {
+                    syncingService = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!url.equals(prefs.getString("url", ""))) {
+                        syncServices(report);
+                        return;
+                    }
+                    if (result.optBoolean("ok") && result.optBoolean("serviceSaved")) {
+                        ServiceSchedule.synced(this, service, revision);
+                        if (report) serviceMessage("Service saved to Google Sheets.");
+                        syncServices(false);
+                    } else {
+                        String error = result.optString("error", "Update the deployed Apps Script to sync services.");
+                        if (report) serviceMessage("Saved on your phone. " + error);
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    syncingService = false;
+                    if (report && !isFinishing() && !isDestroyed()) {
+                        serviceMessage("Saved on your phone. Pitstop will retry when reopened.");
+                    }
+                });
+            }
+        }, "pitstop-services").start();
+    }
+
+    private void serviceMessage(String message) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void refreshFuelReserve() {
@@ -696,7 +757,10 @@ public final class MainActivity extends Activity {
                 if (checking) {
                     boolean stored = prefs.edit().putString("url", url).putString("key", key).commit();
                     finishRequest(stored ? "Connected to Google Sheets." : "Could not store the connection on this phone.");
-                    if (stored) syncLatest(false);
+                    if (stored) {
+                        syncLatest(false);
+                        syncServices(false);
+                    }
                 } else {
                     finishSave(payload, result);
                 }

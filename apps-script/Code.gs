@@ -30,6 +30,7 @@ function doPost(event) {
   const props = PropertiesService.getScriptProperties();
   const key = props.getProperty('WRITE_KEY');
   if (!key || entry.key !== key) return reply({error: 'Check the access key and deployment.'});
+  if (entry.action === 'recordService') return recordService(props, entry);
   if (entry.action === 'check') {
     try {
       const book = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
@@ -137,6 +138,56 @@ function doPost(event) {
   } catch (error) {
     console.error(String(error));
     return reply({error: 'The sheet could not be updated. Check the Apps Script execution log and retry.'});
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function recordService(props, entry) {
+  const date = dateSerial(entry.date);
+  if (!/^[1-7]$/.test(String(entry.service)) || !Number.isFinite(date) ||
+      !Number.isFinite(entry.odometer) || entry.odometer < 0 || entry.odometer > 10000000 ||
+      !Number.isFinite(entry.amount) || entry.amount < 0 || entry.amount > 10000000) {
+    return reply({error: 'Check the service date, odometer and amount.'});
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return reply({error: 'The sheet is busy. Retry the service save.'});
+  try {
+    const sheet = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID')).getSheetByName('Services');
+    if (!sheet || sheet.getLastRow() < 2) return reply({error: 'The Services tab or schedule is missing.'});
+    const normalize = value => String(value).trim().toLowerCase().replace(/\s+/g, ' ');
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(normalize);
+    const serviceColumn = headers.indexOf('service') + 1;
+    if (!serviceColumn) return reply({error: 'Add a Service header to the Services tab.'});
+    const labels = sheet.getRange(2, serviceColumn, sheet.getLastRow() - 1, 1).getDisplayValues();
+    const service = new RegExp('^(?:service )?' + entry.service + '(?:st|nd|rd|th)?(?: service)?$');
+    const matches = labels.map(([label], index) => service.test(normalize(label)) ? index + 2 : 0).filter(Boolean);
+    if (matches.length !== 1) return reply({error: 'The Services tab must have exactly one matching service row.'});
+    const row = matches[0];
+    const fields = [
+      {header: 'Service date', aliases: ['service date', 'completion date', 'completed date'], value: date, format: 'dd mmm yyyy'},
+      {header: 'Odometer km', aliases: ['odometer km', 'actual odometer', 'actual odometer km'], value: entry.odometer},
+      {header: 'Amount paid (₹)', aliases: ['amount paid (₹)', 'amount paid', 'service cost', 'service cost (₹)'], value: entry.amount},
+      {header: 'Status', aliases: ['status', 'service status'], value: 'Completed'}
+    ];
+    for (const field of fields) {
+      const found = headers.findIndex(name => field.aliases.includes(name));
+      const column = found >= 0 ? found + 1 : headers.length + 1;
+      if (found < 0) {
+        if (column > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
+        sheet.getRange(1, column).setValue(field.header);
+        headers.push(normalize(field.header));
+      }
+      const cell = sheet.getRange(row, column);
+      if (field.format) cell.setNumberFormat(field.format);
+      cell.setValue(field.value);
+    }
+    SpreadsheetApp.flush();
+    return reply({ok: true, row, serviceSaved: true});
+  } catch (error) {
+    console.error(String(error));
+    return reply({error: 'Could not save to Services. Check Apps Script Executions.'});
   } finally {
     lock.releaseLock();
   }

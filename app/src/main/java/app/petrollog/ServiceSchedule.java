@@ -96,8 +96,15 @@ public final class ServiceSchedule extends BroadcastReceiver {
         SharedPreferences.Editor edits = prefs(context).edit()
             .putString("service_" + index + "_date", date)
             .putString("service_" + index + "_km", km)
-            .putString("service_" + index + "_amount", amount);
+            .putString("service_" + index + "_amount", amount)
+            .putString("service_" + index + "_pending", java.util.UUID.randomUUID().toString());
         return saveCompletion(context, index, true, edits);
+    }
+
+    static void synced(Context context, int index, String revision) {
+        if (revision.equals(detail(context, index, "pending"))) {
+            prefs(context).edit().remove("service_" + index + "_pending").apply();
+        }
     }
 
     static boolean setCompleted(Context context, int index, boolean done) {
